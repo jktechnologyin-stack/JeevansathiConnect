@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>JeevanSathiConnect – Find Love Build Forever</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .photo-gallery { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; }
+        .photo-gallery img { width: 80px; height: 80px; object-fit: cover; border-radius: 12px; }
+        .style-1 { filter: brightness(1) contrast(1); }
+        .style-2 { filter: brightness(1.05) contrast(1.1) saturate(1.2); }
+        .style-3 { filter: brightness(0.95) contrast(1.05) sepia(0.05); }
+        .upload-preview { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+        .preview-img { width: 80px; height: 80px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd; position: relative; }
+        .remove-btn { position: absolute; top: -8px; right: -8px; background: red; color: white; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; cursor: pointer; text-align: center; line-height: 18px; }
+        .logo-container { text-align: center; margin-bottom: 1rem; }
+        .logo-img { max-width: 200px; margin: 0 auto; display: block; }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+<div id="root" class="max-w-md mx-auto bg-white min-h-screen shadow-lg"></div>
+
+<script>
+    // ---------- STORAGE KEYS ----------
+    const STORAGE_USERS = 'jeevansathi_users';
+    const STORAGE_POSTS = 'jeevansathi_posts';
+    const STORAGE_SWIPES = 'jeevansathi_swipes';
+    
+    // ---------- GLOBAL DATA ----------
+    let allUsers = [];
+    let allPosts = [];
+    let allSwipes = [];
+    let currentUser = null;
+    let currentProfileIndex = 0;
+
+    // ---------- HELPER FUNCTIONS ----------
+    function saveData() {
+        localStorage.setItem(STORAGE_USERS, JSON.stringify(allUsers));
+        localStorage.setItem(STORAGE_POSTS, JSON.stringify(allPosts));
+        localStorage.setItem(STORAGE_SWIPES, JSON.stringify(allSwipes));
+    }
+    
+    function loadData() {
+        const users = localStorage.getItem(STORAGE_USERS);
+        const posts = localStorage.getItem(STORAGE_POSTS);
+        const swipes = localStorage.getItem(STORAGE_SWIPES);
+        if (users) allUsers = JSON.parse(users);
+        if (posts) allPosts = JSON.parse(posts);
+        if (swipes) allSwipes = JSON.parse(swipes);
+    }
+    
+    function findUserById(id) {
+        return allUsers.find(u => u.id === id);
+    }
+    
+    function saveUserToStorage(user) {
+        const index = allUsers.findIndex(u => u.id === user.id);
+        if (index !== -1) allUsers[index] = user;
+        else allUsers.push(user);
+        saveData();
+    }
+    
+    function deleteUserById(userId) {
+        allUsers = allUsers.filter(u => u.id !== userId);
+        allSwipes = allSwipes.filter(s => s.fromUser !== userId && s.toUser !== userId);
+        saveData();
+    }
+    
+    function deletePostById(postId) {
+        allPosts = allPosts.filter(p => p.id !== postId);
+        saveData();
+    }
+    
+    function deleteCommentFromPost(postId, commentIndex) {
+        const post = allPosts.find(p => p.id === postId);
+        if (post) {
+            post.comments.splice(commentIndex, 1);
+            saveData();
+        }
+    }
+    
+    // ---------- INITIAL DUMMY PROFILES ----------
+    const cities = ['Mumbai', 'Kolkata', 'Pune', 'Hyderabad', 'Bangalore', 'Delhi', 'Indore', 'Noida', 'Chennai', 'Ahmedabad'];
+    const professions = [
+        'Software Engineer', 'Doctor', 'Teacher', 'CA', 'Marketing Manager', 'Entrepreneur',
+        'Architect', 'Lawyer', 'Fashion Designer', 'Banker', 'HR Professional', 'Dentist', 'Professor'
+    ];
+    const indianInterests = [
+        "Bollywood", "Cricket", "Bharatanatyam", "Cooking", "Travel", "Yoga",
+        "Reading", "Chai", "Street food", "Festivals", "Family time"
+    ];
+    
+    async function generateDummyProfiles() {
+        const response = await fetch('https://randomuser.me/api/?gender=female&results=50&nat=in');
+        const data = await response.json();
+        const profiles = data.results.map((user, idx) => {
+            let age = user.dob.age;
+            if (age < 23) age = 23 + Math.floor(Math.random() * 17);
+            if (age > 39) age = 23 + Math.floor(Math.random() * 17);
+            age = Math.min(39, Math.max(23, age));
+            const basePhoto = user.picture.large;
+            const photos = [
+                { url: basePhoto, style: 'style-1' },
+                { url: basePhoto, style: 'style-2' },
+                { url: basePhoto, style: 'style-3' }
+            ];
+            const profession = professions[Math.floor(Math.random() * professions.length)];
+            return {
+                id: `dummy_${idx}`,
+                phone: `+919999${String(100000 + idx).slice(0,6)}`,
+                name: `${user.name.first} ${user.name.last}`,
+                age: age,
+                city: cities[idx % cities.length],
+                profession: profession,
+                photos: photos,
+                bio: `${profession} from ${cities[idx % cities.length]}. Love ${indianInterests[Math.floor(Math.random() * indianInterests.length)]}.`,
+                premium: Math.random() > 0.8,
+                lookingFor: 'Men',
+                gender: 'Female',
+                verified: true,
+                isDummy: true,
+                createdAt: Date.now()
+            };
+        });
+        return profiles;
+    }
+    
+    function getInitialPosts() {
+        return [
+            { id: 1, authorId: 'dummy_0', authorName: "Neha Sharma", authorPhoto: "https://randomuser.me/api/portraits/women/1.jpg", content: "Sunday vibes! Anyone up for a coffee meet?", image: "https://picsum.photos/400/300?random=1", likes: 12, likedBy: [], comments: [{userId:'dummy_1', userName:"Rahul", text:"Sounds fun!"}], createdAt: Date.now() },
+            { id: 2, authorId: 'dummy_1', authorName: "Anjali Mehta", authorPhoto: "https://randomuser.me/api/portraits/women/2.jpg", content: "Just joined this app. Hoping to find someone genuine.", image: "", likes: 5, likedBy: [], comments: [], createdAt: Date.now() }
+        ];
+    }
+    
+    async function initData() {
+        loadData();
+        if (allUsers.length === 0) {
+            const dummies = await generateDummyProfiles();
+            allUsers = [...dummies];
+            allPosts = getInitialPosts();
+            allSwipes = [];
+            saveData();
+        }
+    }
+    
+    // ---------- RENDER CONTROLLER ----------
+    function render() {
+        if (!currentUser) { renderLogin(); return; }
+        if (!currentUser.name && !currentUser.isAdmin) { renderProfileSetup(); return; }
+        if (currentUser.isAdmin) { renderAdminPanel(); return; }
+        renderMainApp();
+    }
+    
+    // ---------- LOGIN WITH LOGO ----------
+    function renderLogin() {
+        document.getElementById('root').innerHTML = `
+            <div class="min-h-screen bg-gradient-to-br from-pink-100 to-red-100 flex items-center justify-center p-4">
+                <div class="bg-white rounded-2xl p-6 w-full max-w-md">
+                    <div class="logo-container">
+                        <img src="logo.jpg" alt="JeevanSathiConnect" class="logo-img" onerror="this.onerror=null; this.parentElement.innerHTML='<h1 class=\'text-3xl font-bold text-center text-red-600\'>JeevanSathiConnect</h1><p class=\'text-center text-gray-500\'>Find Love Build Forever</p>'">
+                        <p class="text-center text-gray-500 text-sm mt-1">Find Love Build Forever</p>
+                    </div>
+                    <input type="tel" id="phone" placeholder="Mobile number" class="w-full p-3 border rounded-lg mb-4 mt-4">
+                    <button onclick="sendOTP()" class="w-full bg-red-600 text-white p-3 rounded-lg font-semibold">Send OTP</button>
+                    <div id="otpSection" style="display:none; margin-top:1rem;">
+                        <input type="text" id="otp" placeholder="Enter 6-digit OTP" class="w-full p-3 border rounded-lg mb-2">
+                        <button onclick="verifyOTP()" class="w-full bg-green-600 text-white p-3 rounded-lg">Verify & Login</button>
+                    </div>
+                    <p class="text-xs text-center mt-4 text-gray-400">Demo OTP: 123456 | Admin phone: 9999999999</p>
+                </div>
+            </div>
+        `;
+    }
+    
+    window.sendOTP = function() {
+        const phone = document.getElementById('phone').value;
+        if (!phone) { alert("Enter phone number"); return; }
+        document.getElementById('otpSection').style.display = 'block';
+        alert("OTP sent: 123456 (demo)");
+    };
+    
+    window.verifyOTP = function() {
+        const phone = document.getElementById('phone').value;
+        const otp = document.getElementById('otp').value;
+        if (otp !== "123456") { alert("Wrong OTP. Use 123456"); return; }
+        
+        if (phone === "9999999999") {
+            let admin = allUsers.find(u => u.isAdmin);
+            if (!admin) {
+                admin = { id: 'admin', phone: '9999999999', name: 'Administrator', isAdmin: true, verified: true, premium: false, createdAt: Date.now() };
+                allUsers.push(admin);
+                saveData();
+            }
+            currentUser = admin;
+            saveCurrentUser();
+            render();
+            return;
+        }
+        
+        let user = allUsers.find(u => u.phone === phone);
+        if (!user) {
+            user = { phone: phone, verified: true, premium: false, createdAt: Date.now() };
+            allUsers.push(user);
+            saveData();
+        }
+        currentUser = user;
+        saveCurrentUser();
+        render();
+    };
+    
+    function saveCurrentUser() {
+        localStorage.setItem('currentUser', JSON.stringify(currentUser));
+    }
+    
+    function loadCurrentUser() {
+        const cu = localStorage.getItem('currentUser');
+        if (cu) {
+            currentUser = JSON.parse(cu);
+            const fresh = allUsers.find(u => u.id === currentUser.id);
+            if (fresh) currentUser = fresh;
+        }
+    }
+    
+    // ---------- PROFILE SETUP ----------
+    let tempPhotos = [];
+    
+    function renderProfileSetup() {
+        tempPhotos = currentUser.photos ? [...currentUser.photos] : [];
+        document.getElementById('root').innerHTML = `
+            <div class="max-w-md mx-auto p-4 bg-white min-h-screen">
+                <div class="logo-container mb-2">
+                    <img src="logo.jpg" alt="JeevanSathiConnect" class="logo-img" style="max-width:150px;" onerror="this.style.display='none'">
+                </div>
+                <h2 class="text-2xl font-bold mb-4">Create Your Profile</h2>
+                <input id="name" placeholder="Full Name *" value="${currentUser.name || ''}" class="w-full p-2 border rounded mb-2">
+                <select id="gender" class="w-full p-2 border rounded mb-2">
+                    <option value="">Your Gender *</option>
+                    <option ${currentUser.gender === 'Female' ? 'selected' : ''}>Female</option>
+                    <option ${currentUser.gender === 'Male' ? 'selected' : ''}>Male</option>
+                    <option ${currentUser.gender === 'Other' ? 'selected' : ''}>Other</option>
+                </select>
+                <input id="age" type="number" placeholder="Age *" value="${currentUser.age || ''}" class="w-full p-2 border rounded mb-2">
+                <input id="city" placeholder="City *" value="${currentUser.city || ''}" class="w-full p-2 border rounded mb-2">
+                <input id="profession" placeholder="Profession *" value="${currentUser.profession || ''}" class="w-full p-2 border rounded mb-2">
+                <textarea id="bio" placeholder="Bio (optional)" class="w-full p-2 border rounded mb-2">${currentUser.bio || ''}</textarea>
+                
+                <label class="block font-semibold mb-1">Upload Photos (3 to 6 photos) *</label>
+                <div id="photoPreview" class="upload-preview"></div>
+                <input type="file" id="photoUpload" accept="image/*" multiple style="margin-bottom: 8px;">
+                <button onclick="addPhotos()" class="bg-blue-500 text-white px-3 py-1 rounded text-sm mb-2">Add Selected Photos</button>
+                <p class="text-xs text-gray-500 mb-2">You have <span id="photoCount">0</span> / 6 photos. Minimum 3 required.</p>
+                
+                <label class="block font-semibold mb-1 mt-2">Want to connect with:</label>
+                <select id="lookingFor" class="w-full p-2 border rounded mb-4">
+                    <option value="Men" ${currentUser.lookingFor === 'Men' ? 'selected' : ''}>Men</option>
+                    <option value="Women" ${currentUser.lookingFor === 'Women' ? 'selected' : ''}>Women</option>
+                    <option value="Everyone" ${currentUser.lookingFor === 'Everyone' ? 'selected' : ''}>Both</option>
+                </select>
+                <button onclick="saveProfile()" class="w-full bg-red-600 text-white p-3 rounded">Save Profile</button>
+            </div>
+        `;
+        updatePhotoPreview();
+    }
+    
+    window.addPhotos = function() {
+        const files = document.getElementById('photoUpload').files;
+        if (files.length === 0) { alert("Please select photos first."); return; }
+        for (let i = 0; i < files.length; i++) {
+            if (tempPhotos.length >= 6) { alert("Maximum 6 photos allowed."); break; }
+            const file = files[i];
+            if (!file.type.startsWith('image/')) continue;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                tempPhotos.push(e.target.result);
+                updatePhotoPreview();
+            };
+            reader.readAsDataURL(file);
+        }
+        document.getElementById('photoUpload').value = '';
+    };
+    
+    window.removePhoto = function(index) {
+        tempPhotos.splice(index, 1);
+        updatePhotoPreview();
+    };
+    
+    function updatePhotoPreview() {
+        const container = document.getElementById('photoPreview');
+        if (!container) return;
+        container.innerHTML = '';
+        tempPhotos.forEach((photo, idx) => {
+            const div = document.createElement('div');
+            div.style.position = 'relative';
+            div.style.display = 'inline-block';
+            div.innerHTML = `
+                <img src="${photo}" class="preview-img" style="width:80px;height:80px;object-fit:cover;border-radius:8px;">
+                <span class="remove-btn" onclick="removePhoto(${idx})">×</span>
+            `;
+            container.appendChild(div);
+        });
+        const countSpan = document.getElementById('photoCount');
+        if (countSpan) countSpan.innerText = tempPhotos.length;
+    }
+    
+    window.saveProfile = function() {
+        const name = document.getElementById('name').value;
+        const gender = document.getElementById('gender').value;
+        const age = parseInt(document.getElementById('age').value);
+        const city = document.getElementById('city').value;
+        const profession = document.getElementById('profession').value;
+        const bio = document.getElementById('bio').value;
+        const lookingFor = document.getElementById('lookingFor').value;
+        
+        if (!name || !gender || !age || !city || !profession) {
+            alert("Please fill all required fields.");
+            return;
+        }
+        if (tempPhotos.length < 3) {
+            alert("Please upload at least 3 photos (maximum 6).");
+            return;
+        }
+        
+        currentUser.name = name;
+        currentUser.gender = gender;
+        currentUser.age = age;
+        currentUser.city = city;
+        currentUser.profession = profession;
+        currentUser.bio = bio;
+        currentUser.lookingFor = lookingFor;
+        currentUser.photos = tempPhotos;
+        if (!currentUser.id) currentUser.id = 'user_' + Date.now();
+        saveUserToStorage(currentUser);
+        saveCurrentUser();
+        render();
+    };
+    
+    // ---------- ADMIN PANEL ----------
+    function renderAdminPanel() {
+        document.getElementById('root').innerHTML = `
+            <div class="min-h-screen bg-gray-100">
+                <div class="bg-red-600 text-white p-3 flex justify-between items-center">
+                    <div class="flex items-center gap-2">
+                        <img src="logo.jpg" class="h-8 w-auto" onerror="this.style.display='none'">
+                        <h1 class="text-xl font-bold">Admin Panel</h1>
+                    </div>
+                    <button onclick="logout()" class="bg-white text-red-600 px-3 py-1 rounded">Logout</button>
+                </div>
+                <div class="p-4 max-w-md mx-auto">
+                    <div class="mb-6">
+                        <h2 class="text-lg font-bold mb-2">Manage Users (${allUsers.length})</h2>
+                        <div id="userList" class="space-y-2 max-h-96 overflow-y-auto"></div>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold mb-2">Moderate Posts (${allPosts.length})</h2>
+                        <div id="postList" class="space-y-3 max-h-96 overflow-y-auto"></div>
+                    </div>
+                </div>
+            </div>
+        `;
+        renderAdminUserList();
+        renderAdminPostList();
+    }
+    
+    function renderAdminUserList() {
+        const container = document.getElementById('userList');
+        if (!container) return;
+        container.innerHTML = allUsers.filter(u => !u.isAdmin).map(user => `
+            <div class="bg-white rounded-lg p-2 flex justify-between items-center shadow">
+                <div>
+                    <p class="font-bold">${user.name || 'Incomplete'}</p>
+                    <p class="text-xs text-gray-500">${user.phone || ''} | ${user.city || ''} | ${user.age || ''}</p>
+                </div>
+                <div>
+                    <button onclick="viewUserProfile('${user.id}')" class="bg-blue-500 text-white px-2 py-1 rounded text-sm mr-1">View</button>
+                    <button onclick="editUser('${user.id}')" class="bg-green-500 text-white px-2 py-1 rounded text-sm mr-1">Edit</button>
+                    <button onclick="deleteUserById('${user.id}')" class="bg-red-500 text-white px-2 py-1 rounded text-sm">Delete</button>
+                </div>
+            </div>
+        `).join('');
+    }
+    
+    function renderAdminPostList() {
+        const container = document.getElementById('postList');
+        if (!container) return;
+        container.innerHTML = allPosts.map(post => `
+            <div class="bg-white rounded-lg p-2 shadow">
+                <div class="flex justify-between">
+                    <p class="font-semibold">${post.authorName}</p>
+                    <button onclick="deletePost(${post.id})" class="text-red-500 text-sm">Delete Post</button>
+                </div>
+                <p class="text-sm mt-1">${post.content}</p>
+                ${post.image ? `<img src="${post.image}" class="h-20 rounded mt-1">` : ''}
+                <div class="mt-1">
+                    ${post.comments.map((c, idx) => `
+                        <div class="text-xs bg-gray-100 p-1 mt-1 flex justify-between">
+                            <span><b>${c.userName}:</b> ${c.text}</span>
+                            <button onclick="deleteComment(${post.id}, ${idx})" class="text-red-400">x</button>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `).join('');
+    }
+    
+    window.viewUserProfile = function(userId) {
+        const user = allUsers.find(u => u.id === userId);
+        if (!user) return;
+        alert(`Name: ${user.name}\nAge: ${user.age}\nCity: ${user.city}\nProfession: ${user.profession}\nLooking for: ${user.lookingFor}\nPremium: ${user.premium ? 'Yes' : 'No'}\nPhotos: ${user.photos ? user.photos.length : 0}`);
+    };
+    
+    window.editUser = function(userId) {
+        const user = allUsers.find(u => u.id === userId);
+        if (!user) return;
+        const newName = prompt("Edit name", user.name);
+        if (newName) user.name = newName;
+        const newAge = prompt("Edit age", user.age);
+        if (newAge) user.age = parseInt(newAge);
+        const newCity = prompt("Edit city", user.city);
+        if (newCity) user.city = newCity;
+        saveData();
+        renderAdminPanel();
+    };
+    
+    window.deleteUserById = function(userId) {
+        if (confirm("Delete this user permanently?")) {
+            deleteUserById(userId);
+            renderAdminPanel();
+        }
+    };
+    
+    window.deletePost = function(postId) {
+        if (confirm("Delete this post?")) {
+            deletePostById(postId);
+            renderAdminPanel();
+        }
+    };
+    
+    window.deleteComment = function(postId, commentIndex) {
+        if (confirm("Delete this comment?")) {
+            deleteCommentFromPost(postId, commentIndex);
+            renderAdminPanel();
+        }
+    };
+    
+    // ---------- NORMAL USER MAIN APP WITH LOGO IN HEADER ----------
+    function renderMainApp() {
+        const availableProfiles = allUsers.filter(u => !u.isAdmin && u.id !== currentUser.id && u.name && !allSwipes.some(s => s.fromUser === currentUser.id && s.toUser === u.id));
+        const canComment = currentUser.premium && (!currentUser.subscriptionExpiry || new Date(currentUser.subscriptionExpiry) > new Date());
+        
+        document.getElementById('root').innerHTML = `
+            <div class="pb-20">
+                <div class="bg-white p-3 flex justify-between items-center shadow-sm">
+                    <div class="flex items-center gap-2">
+                        <img src="logo.jpg" class="h-8 w-auto" onerror="this.style.display='none'">
+                        <span class="text-xl font-bold text-red-600 hidden sm:inline">JeevanSathiConnect</span>
+                    </div>
+                    ${currentUser.premium ? '<span class="bg-yellow-200 text-xs px-2 py-1 rounded">Premium</span>' : '<button onclick="goToSubscription()" class="bg-red-500 text-white px-3 py-1 rounded text-sm">Upgrade ₹399</button>'}
+                </div>
+                <div id="tabContent" class="p-3"></div>
+                <div class="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around py-2">
+                    <button onclick="switchTab('discover')" id="tabDiscover" class="flex flex-col items-center text-gray-500"><i data-lucide="compass"></i><span class="text-xs">Discover</span></button>
+                    <button onclick="switchTab('feed')" id="tabFeed" class="flex flex-col items-center text-gray-500"><i data-lucide="message-circle"></i><span class="text-xs">Feed</span></button>
+                    <button onclick="switchTab('matches')" id="tabMatches" class="flex flex-col items-center text-gray-500"><i data-lucide="heart"></i><span class="text-xs">Matches</span></button>
+                    <button onclick="switchTab('profile')" id="tabProfile" class="flex flex-col items-center text-gray-500"><i data-lucide="user"></i><span class="text-xs">Profile</span></button>
+                </div>
+            </div>
+        `;
+        lucide.createIcons();
+        
+        window.switchTab = function(tab) {
+            const content = document.getElementById('tabContent');
+            if (tab === 'discover') {
+                const p = availableProfiles[currentProfileIndex];
+                if (!p) { content.innerHTML = '<p class="text-center mt-10">No more profiles nearby.</p>'; return; }
+                const galleryHtml = p.photos.map(photo => `<img src="${photo.url}" class="w-20 h-20 rounded-lg object-cover border-2 border-white shadow ${photo.style}">`).join('');
+                content.innerHTML = `
+                    <div class="bg-white rounded-2xl shadow-lg overflow-hidden">
+                        <img src="${p.photos[0].url}" class="w-full h-96 object-cover ${p.photos[0].style}">
+                        <div class="p-5">
+                            <div class="flex justify-between"><h2 class="text-2xl font-bold">${p.name}, ${p.age}</h2>${p.premium ? '<span class="bg-yellow-100 text-yellow-800 px-2 rounded-full text-xs">Premium</span>' : ''}</div>
+                            <p class="text-gray-500">📍 ${p.city} | 💼 ${p.profession}</p>
+                            <p class="mt-2">${p.bio}</p>
+                            <div class="photo-gallery">${galleryHtml}</div>
+                            <div class="flex gap-4 mt-6 justify-center">
+                                <button onclick="swipeProfile('pass')" class="bg-gray-200 p-4 rounded-full"><i data-lucide="x" class="w-6 h-6"></i></button>
+                                <button onclick="swipeProfile('like')" class="bg-red-500 p-4 rounded-full text-white"><i data-lucide="heart" class="w-6 h-6"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            } else if (tab === 'feed') {
+                let feedHtml = `<div><h2 class="text-xl font-bold mb-3">Community Feed</h2>
+                    <div class="mb-4 bg-white rounded-xl p-3 shadow">
+                        <textarea id="newPostContent" placeholder="What's on your mind?" class="w-full border rounded p-2 mb-2"></textarea>
+                        <input type="file" id="newPostImage" accept="image/*" class="mb-2">
+                        <button onclick="createPost()" class="bg-red-600 text-white px-4 py-1 rounded">Post</button>
+                    </div>
+                    <div class="space-y-4">`;
+                allPosts.forEach(post => {
+                    const isLiked = post.likedBy.includes(currentUser.id);
+                    feedHtml += `
+                        <div class="bg-white rounded-xl shadow p-3">
+                            <div class="flex gap-2 items-center"><img src="${post.authorPhoto}" class="w-10 h-10 rounded-full"><b>${post.authorName}</b></div>
+                            <p class="mt-1">${post.content}</p>
+                            ${post.image ? `<img src="${post.image}" class="mt-2 rounded w-full max-h-64 object-cover">` : ''}
+                            <div class="flex gap-4 mt-2">
+                                <button onclick="likePost(${post.id})" class="${isLiked ? 'text-red-500' : 'text-gray-500'}">❤️ ${post.likes}</button>
+                                <span>💬 ${post.comments.length}</span>
+                            </div>
+                            <div class="mt-2">${post.comments.map(c => `<div class="text-sm bg-gray-100 p-1 mt-1"><b>${c.userName}:</b> ${c.text}</div>`).join('')}</div>
+                            <div class="relative mt-2">
+                                <input type="text" id="commentInput${post.id}" placeholder="${canComment ? 'Write a comment...' : '🔒 Premium only – ₹399/2mo'}" class="w-full border rounded p-1" ${!canComment ? 'disabled' : ''}>
+                                ${!canComment ? '<div class="absolute inset-0 bg-white/50 flex items-center justify-center text-xs">Upgrade to comment</div>' : ''}
+                                ${canComment ? `<button onclick="addComment(${post.id})" class="text-blue-500 text-sm mt-1">Post</button>` : ''}
+                            </div>
+                        </div>
+                    `;
+                });
+                feedHtml += `</div></div>`;
+                content.innerHTML = feedHtml;
+            } else if (tab === 'matches') {
+                const matches = allSwipes.filter(s => s.type === 'like' && 
+                    ((s.fromUser === currentUser.id && allSwipes.some(s2 => s2.fromUser === s.toUser && s2.toUser === currentUser.id && s2.type === 'like')) ||
+                     (s.toUser === currentUser.id && allSwipes.some(s2 => s2.fromUser === currentUser.id && s2.toUser === s.fromUser && s2.type === 'like'))));
+                const matchUsers = matches.map(m => m.fromUser === currentUser.id ? findUserById(m.toUser) : findUserById(m.fromUser)).filter(u => u);
+                content.innerHTML = `<h2 class="text-xl font-bold">Your Matches</h2>${matchUsers.length ? matchUsers.map(u => `<div class="bg-white rounded-xl p-3 shadow mt-2">${u.name}</div>`).join('') : '<p class="text-gray-500 text-center mt-10">No matches yet. Swipe right!</p>'}`;
+            } else if (tab === 'profile') {
+                const userPhotosHtml = currentUser.photos && currentUser.photos.length ? 
+                    currentUser.photos.map(photo => `<img src="${photo}" class="w-20 h-20 rounded-lg object-cover border-2 border-white shadow">`).join('') : 
+                    '<p class="text-gray-400">No photos uploaded</p>';
+                content.innerHTML = `
+                    <div class="bg-white rounded-xl shadow p-6 text-center">
+                        ${currentUser.photos && currentUser.photos[0] ? `<img src="${currentUser.photos[0]}" class="w-24 h-24 rounded-full mx-auto border-4 border-pink-200 object-cover">` : '<div class="w-24 h-24 rounded-full mx-auto bg-gray-200"></div>'}
+                        <h2 class="text-2xl font-bold mt-2">${currentUser.name}</h2>
+                        <p class="text-gray-600">${currentUser.city} | ${currentUser.age} yrs</p>
+                        <p class="text-gray-600">${currentUser.profession || 'Not specified'}</p>
+                        <p class="mt-2">${currentUser.bio}</p>
+                        <p class="text-gray-500 mt-1">Looking for: ${currentUser.lookingFor === 'Everyone' ? 'Both' : currentUser.lookingFor}</p>
+                        <div class="photo-gallery mt-3">${userPhotosHtml}</div>
+                        ${currentUser.premium ? '<p class="text-yellow-600 mt-2">✨ Premium Active</p>' : '<button onclick="goToSubscription()" class="mt-3 bg-red-600 text-white px-4 py-2 rounded">Upgrade (₹399/2mo)</button>'}
+                        <button onclick="logout()" class="mt-6 text-gray-400">Logout</button>
+                    </div>
+                `;
+            }
+            lucide.createIcons();
+        };
+        
+        window.swipeProfile = function(type) {
+            const p = availableProfiles[currentProfileIndex];
+            if (!p) return;
+            allSwipes.push({ fromUser: currentUser.id, toUser: p.id, type: type, createdAt: Date.now() });
+            saveData();
+            if (type === 'like') {
+                const mutual = allSwipes.some(s => s.fromUser === p.id && s.toUser === currentUser.id && s.type === 'like');
+                if (mutual) alert("It's a match! You can now chat.");
+            }
+            currentProfileIndex++;
+            switchTab('discover');
+        };
+        
+        window.likePost = function(id) {
+            const post = allPosts.find(p => p.id === id);
+            if (!post) return;
+            const idx = post.likedBy.indexOf(currentUser.id);
+            if (idx === -1) {
+                post.likedBy.push(currentUser.id);
+                post.likes++;
+            } else {
+                post.likedBy.splice(idx, 1);
+                post.likes--;
+            }
+            saveData();
+            switchTab('feed');
+        };
+        
+        window.addComment = function(id) {
+            if (!canComment) { alert("Premium subscription required – ₹399/2 months"); return; }
+            const input = document.getElementById(`commentInput${id}`);
+            const text = input.value.trim();
+            if (!text) return;
+            const post = allPosts.find(p => p.id === id);
+            post.comments.push({ userId: currentUser.id, userName: currentUser.name, text: text, createdAt: Date.now() });
+            saveData();
+            input.value = '';
+            switchTab('feed');
+        };
+        
+        window.createPost = function() {
+            const content = document.getElementById('newPostContent').value;
+            if (!content.trim()) { alert("Please write something"); return; }
+            const fileInput = document.getElementById('newPostImage');
+            let imageUrl = '';
+            if (fileInput.files.length) {
+                imageUrl = URL.createObjectURL(fileInput.files[0]);
+            }
+            const newPost = {
+                id: Date.now(),
+                authorId: currentUser.id,
+                authorName: currentUser.name,
+                authorPhoto: currentUser.photos?.[0] || 'https://randomuser.me/api/portraits/women/68.jpg',
+                content: content,
+                image: imageUrl,
+                likes: 0,
+                likedBy: [],
+                comments: [],
+                createdAt: Date.now()
+            };
+            allPosts.unshift(newPost);
+            saveData();
+            document.getElementById('newPostContent').value = '';
+            fileInput.value = '';
+            switchTab('feed');
+        };
+        
+        window.goToSubscription = function() {
+            if (confirm("Upgrade to Premium for ₹399/2 months? (Demo: click OK to activate)")) {
+                currentUser.premium = true;
+                currentUser.subscriptionExpiry = new Date(Date.now() + 2*30*24*3600000);
+                saveUserToStorage(currentUser);
+                saveCurrentUser();
+                alert("✨ Premium activated! Now you can comment on posts.");
+                render();
+            }
+        };
+        
+        switchTab('discover');
+    }
+    
+    window.logout = function() {
+        localStorage.removeItem('currentUser');
+        currentUser = null;
+        render();
+    };
+    
+    // ---------- START APP ----------
+    (async function() {
+        await initData();
+        loadCurrentUser();
+        render();
+    })();
+</script>
+</body>
+</html>
